@@ -5,17 +5,18 @@ document.addEventListener("DOMContentLoaded", () => {
   const masaIstniejacyInput = document.querySelector("#masaIstniejacy");
   const btnSprawdzIstniejacy = document.querySelector("#btnSprawdzIstniejacy");
 
-  const nazwaNowyInput = document.querySelector("#nazwaNowy");
-  const masaNowyInput = document.querySelector("#masaNowy");
-  const btnDodajNowy = document.querySelector("#btnDodajNowy");
-
   const masaCzujnikaEl = document.querySelector("#masaCzujnik");
   const wynikEl = document.querySelector("#wynik");
   const listaProduktowEl = document.querySelector("#listaProduktow");
 
-  const url = "/api/odczyt"; // proxy w backendzie do ESP8266
-  const interwalMs = 1500; // odświeżanie odczytu co 1.5 s
-  const timeoutMs = 1200; // limit czasu odpowiedzi z ESP8266
+  const CHANNEL_ID = "3630832";
+  const TRYB_ZDALNY = location.hostname.endsWith("github.io");
+
+  const url = TRYB_ZDALNY
+    ? `https://api.thingspeak.com/channels/${CHANNEL_ID}/feeds/last.json`
+    : "/api/odczyt";
+  const interwalMs = TRYB_ZDALNY ? 15000 : 1500;
+  const timeoutMs = TRYB_ZDALNY ? 5000 : 1200;
 
   const progAlertu = 10; // %
   const progPowrotu = 11; // % (histereza przeciw miganiu kółka)
@@ -40,7 +41,43 @@ document.addEventListener("DOMContentLoaded", () => {
     return procent < progAlertu;
   }
 
+  function parsujCsvProduktow(text) {
+    const linie = text
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean);
+    if (linie.length === 0) return [];
+
+    const separator = linie[0].includes(";") ? ";" : ",";
+    const startIdx = /nazwa/i.test(linie[0]) ? 1 : 0;
+
+    return linie
+      .slice(startIdx)
+      .map((line) => {
+        const [nazwa, masa] = line.split(separator);
+        return {
+          nazwa: (nazwa || "").trim(),
+          masa: (masa || "").trim()
+        };
+      })
+      .filter((p) => p.nazwa && Number.isFinite(parsujMase(p.masa)));
+  }
+
   async function pobierzProduktyZSerwera() {
+    if (TRYB_ZDALNY) {
+      const res = await fetch("./Zeszyt1.csv", { cache: "no-store" });
+      if (!res.ok) {
+        throw new Error(`HTTP ${res.status}`);
+      }
+      const text = await res.text();
+      produkty = parsujCsvProduktow(text);
+      if (nazwaPlikuSpan) {
+        nazwaPlikuSpan.textContent = "Lista produktów: Zeszyt1.csv (tryb zdalny)";
+      }
+      uzupelnijListeProduktow();
+      return;
+    }
+
     const res = await fetch("/api/produkty", { cache: "no-store" });
     if (!res.ok) {
       throw new Error(`HTTP ${res.status}`);
@@ -54,6 +91,8 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   async function zapiszProduktNaSerwerze(nazwa, masa) {
+    if (TRYB_ZDALNY) return;
+
     const res = await fetch("/api/produkty", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -141,7 +180,9 @@ document.addEventListener("DOMContentLoaded", () => {
 
   async function odczytajCzujnikIOblicz(nazwa, masaNetto, poprzedniAlert = null) {
     if (masaCzujnikaEl) {
-      masaCzujnikaEl.textContent = "Odczyt z ESP8266: sprawdzam...";
+      masaCzujnikaEl.textContent = TRYB_ZDALNY
+        ? "Odczyt z ThingSpeak: sprawdzam..."
+        : "Odczyt z ESP8266: sprawdzam...";
     }
 
     const controller = new AbortController();
@@ -156,11 +197,13 @@ document.addEventListener("DOMContentLoaded", () => {
         throw new Error(`HTTP ${res.status}`);
       }
 
-      const wartoscText = await res.text();
+      const wartoscText = TRYB_ZDALNY
+        ? (await res.json()).field1
+        : await res.text();
       const masaZCzujnika = parsujMase(wartoscText);
 
       if (!Number.isFinite(masaZCzujnika)) {
-        throw new Error(`Niepoprawna wartość: "${wartoscText.trim()}"`);
+        throw new Error(`Niepoprawna wartość: "${String(wartoscText ?? "").trim()}"`);
       }
 
       if (masaCzujnikaEl) {
@@ -179,11 +222,12 @@ document.addEventListener("DOMContentLoaded", () => {
       return { ok: true, isAlert, masaZCzujnika };
     } catch (err) {
       const powod = err.name === "AbortError" ? "przekroczono czas" : err.message;
+      const zrodlo = TRYB_ZDALNY ? "ThingSpeak" : "ESP8266";
       if (masaCzujnikaEl) {
-        masaCzujnikaEl.textContent = "Odczyt z ESP8266: błąd";
+        masaCzujnikaEl.textContent = `Odczyt z ${zrodlo}: błąd`;
       }
       if (wynikEl) {
-        wynikEl.textContent = `Błąd odczytu z ESP8266: ${powod}`;
+        wynikEl.textContent = `Błąd odczytu z ${zrodlo}: ${powod}`;
       }
       return { ok: false, isAlert: false, masaZCzujnika: null };
     } finally {
@@ -239,7 +283,6 @@ document.addEventListener("DOMContentLoaded", () => {
     timerId = null;
   }
 
-  // Zmiana produktu na liście -> od razu podstawia masę
   wyborProduktuSelect?.addEventListener("change", () => {
     const wybrana = wyborProduktuSelect.value;
     const rekord = produkty.find(
@@ -262,7 +305,6 @@ document.addEventListener("DOMContentLoaded", () => {
     if (btnSprawdzIstniejacy) btnSprawdzIstniejacy.disabled = false;
   });
 
-  // Natychmiastowe nadpisanie masy w CSV po stronie serwera
   masaIstniejacyInput?.addEventListener("change", async () => {
     const wybrana = wyborProduktuSelect?.value ?? "";
     const masaRaw = masaIstniejacyInput.value.trim();
@@ -277,6 +319,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
     try {
       await zapiszProduktNaSerwerze(produkty[idx].nazwa, masaRaw);
+      produkty[idx].masa = masaRaw;
       if (
         aktualnyProdukt &&
         normalizujNazwe(aktualnyProdukt.nazwa) === normalizujNazwe(wybrana)
@@ -289,7 +332,6 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   });
 
-  // Akcja 1: Sprawdź istniejący produkt + nadpisz masę na serwerze
   btnSprawdzIstniejacy?.addEventListener("click", async () => {
     const wybrana = wyborProduktuSelect?.value ?? "";
     const masaRaw = masaIstniejacyInput?.value.trim() ?? "";
@@ -317,78 +359,14 @@ document.addEventListener("DOMContentLoaded", () => {
       if (wynikEl) wynikEl.textContent = `Błąd zapisu CSV: ${err.message}`;
     }
 
-    const aktualnyIdx = produkty.findIndex(
-      (p) => normalizujNazwe(p.nazwa) === normalizujNazwe(wybrana)
-    );
-    if (aktualnyIdx !== -1) {
-      produkty[aktualnyIdx].masa = masaRaw;
-      produkty[aktualnyIdx].isAlert = odczyt.ok ? odczyt.isAlert : false;
-      aktualnyProdukt = { ...produkty[aktualnyIdx] };
-    } else {
-      aktualnyProdukt = {
-        nazwa: wybrana,
-        masa: masaRaw,
-        isAlert: odczyt.ok ? odczyt.isAlert : false
-      };
-    }
+    produkty[idx].masa = masaRaw;
+    produkty[idx].isAlert = odczyt.ok ? odczyt.isAlert : false;
+    aktualnyProdukt = { ...produkty[idx] };
 
     ostatniAlert = odczyt.ok ? odczyt.isAlert : null;
     uzupelnijListeProduktow(wybrana);
     render();
     uruchomMonitoringNaZywo();
-  });
-
-  // Akcja 2: Dodaj nowy produkt na serwerze + odczyt z ESP8266
-  btnDodajNowy?.addEventListener("click", async () => {
-    const nazwa = nazwaNowyInput?.value.trim() ?? "";
-    const masaRaw = masaNowyInput?.value.trim() ?? "";
-    const masaNetto = parsujMase(masaRaw);
-
-    if (!nazwa) {
-      if (wynikEl) wynikEl.textContent = "Podaj nazwę nowego produktu.";
-      return;
-    }
-    if (!Number.isFinite(masaNetto) || masaNetto <= 0) {
-      if (wynikEl) wynikEl.textContent = "Podaj poprawną masę netto większą od 0.";
-      return;
-    }
-
-    const odczyt = await odczytajCzujnikIOblicz(nazwa, masaNetto, null);
-
-    try {
-      await zapiszProduktNaSerwerze(nazwa, masaRaw);
-    } catch (err) {
-      if (wynikEl) wynikEl.textContent = `Błąd zapisu CSV: ${err.message}`;
-      return;
-    }
-
-    const klucz = normalizujNazwe(nazwa);
-    const idx = produkty.findIndex((p) => normalizujNazwe(p.nazwa) === klucz);
-    const isAlert = odczyt.ok ? odczyt.isAlert : false;
-
-    if (idx !== -1) {
-      produkty[idx].isAlert = isAlert;
-      aktualnyProdukt = { ...produkty[idx] };
-    } else {
-      aktualnyProdukt = { nazwa, masa: masaRaw, isAlert };
-    }
-
-    ostatniAlert = odczyt.ok ? odczyt.isAlert : null;
-    uzupelnijListeProduktow(nazwa);
-
-    if (masaIstniejacyInput) {
-      masaIstniejacyInput.value = masaRaw;
-      masaIstniejacyInput.disabled = false;
-    }
-    if (btnSprawdzIstniejacy) {
-      btnSprawdzIstniejacy.disabled = false;
-    }
-
-    render();
-    uruchomMonitoringNaZywo();
-
-    if (nazwaNowyInput) nazwaNowyInput.value = "";
-    if (masaNowyInput) masaNowyInput.value = "";
   });
 
   document.addEventListener("visibilitychange", () => {
