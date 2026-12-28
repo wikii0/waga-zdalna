@@ -1,51 +1,42 @@
+<!DOCTYPE html>
 <html lang="pl">
 <head>
-    <title>Sprawdzanie stanu substancji</title>
-    <link rel="stylesheet" href="style.css" />
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Sprawdzanie stanu substancji</title>
+    <link rel="stylesheet" href="style.css" />
 </head>
-
-
 <body>
-    <input id="plikCsvFallback" type="file" accept=".csv" hidden />
-    <span id="nazwaPliku">Nie wybrano pliku</span>
-     
+    <span id="nazwaPliku">Ładowanie listy produktów...</span>
+
     <header>
         <h1>Stan substancji</h1>
     </header>
+
     <main>
-        <div class ="kontenery-formularzy">
-            <section id="sekcjaIstniejacy" class = "kontener-akcji">
-                <h2>Wybierz produkt: </h2>
-                <label for="wyborProduktu">Produkt: </label>
+        <div class="kontenery-formularzy">
+            <section id="sekcjaIstniejacy" class="kontener-akcji">
+                <h2>Wybierz produkt:</h2>
+                <label for="wyborProduktu">Produkt:</label>
                 <select id="wyborProduktu" disabled>
-                    <option value="">Najpierw wybierz plik z produktami w formacie CSV</option>
+                    <option value="">Ładowanie produktów z CSV...</option>
                 </select>
 
-                <label for="masaIstniejacy">Mase netto produktu [g]: </label>
-                <input id="masaIstniejacy" type="text" placeholder="250" disabled/>
+                <label for="masaIstniejacy">Masa netto produktu [g]:</label>
+                <input id="masaIstniejacy" type="text" placeholder="250" disabled />
 
                 <button id="btnSprawdzIstniejacy" type="button" disabled>Sprawdź</button>
-            <section id="sekcjaNowy" class="kontener-akcji">
-                <h2>Dodaj nowy produkt: </h2>
-                <label for="nazwaNowy">Nazwa sprawdzanego produktu: </label>
-                <input id="nazwaNowy" type="text" placeholder="Wpisz wartość" />  
-            
-                <label for="masaNowy">Masa netto produktu w gramach [g]: </label>
-                <input id="masaNowy" type="text" placeholder="Wpisz wartość" />
-                
-                <button id="btnDodajNowy" type="button">Dodaj i sprawdź produkt</button>
-
             </section>
         </div>
 
-        <p id="masaCzujnik">Odczyt z czujnika: </p>
-        <p id="wynik"></p>
+        <div class="pojemnik-wyniku">
+            <p id="masaCzujnik">Odczyt z czujnika: -</p>
+            <p id="wynik"></p>
+        </div>
 
         <div id="listaProduktow" class="lista-produktow"></div>
     </main>
-  
+
     <footer>
         <p>&copy; 2026</p>
     </footer>
